@@ -274,7 +274,7 @@ export default function Requests() {
           <Card>
             <CardHeader>
               <div className="text-lg font-medium">Status Breakdown</div>
-            </CardHeader>
+             </CardHeader>
             <CardContent>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
                 {(analytics?.statusTotals || []).map((entry) => (
