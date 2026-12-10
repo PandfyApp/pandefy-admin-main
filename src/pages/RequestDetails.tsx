@@ -15,6 +15,7 @@ const displayStatus = (s: string) => {
   return s
 }
 
+
 const isBasePaymentConfirmed = (status?: string) => !!status && !['PENDING', 'CANCELLED', 'REJECTED'].includes(status)
 
 const basePaymentStatus = (status?: string) => {
