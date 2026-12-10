@@ -1,5 +1,12 @@
 import { api, Page } from './client'
 
+// Reconciliation values are calculated by the backend from the live rules snapshot.
+// WAITING  = latest FUNDED/COMPLETED request, still short of the required releases.
+// READY    = latest FUNDED/COMPLETED request, requirement met.
+// SETTLED  = older FUNDED/COMPLETED request, no longer the active queue anchor; backend sends 0%.
+// NOT_ELIGIBLE = request is not FUNDED/COMPLETED, so it has no reconciliation progress.
+export type ReconciliationStatus = 'WAITING' | 'READY' | 'SETTLED' | 'NOT_ELIGIBLE'
+
 export type SupportRequest = {
   id: number
   name: string
@@ -13,6 +20,10 @@ export type SupportRequest = {
   sponsoredAmount: string
   status: string
   createdAt?: string
+  reconciliationStatus?: ReconciliationStatus
+  reconciliationPercent?: number | null
+  similarRequestCount?: number | null
+  requiredRequestCount?: number | null
 }
 
 export type SupportRequestComment = {

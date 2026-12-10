@@ -18,87 +18,12 @@ const displayStatus = (s: string) => {
 
 const money = (value?: string | number) => `TZS ${Number(value || 0).toLocaleString()}`
 
-type ReconciliationProgress = {
-  similar: number
-  required: number
-  percent: number
-}
-
-const reconciliationStatuses = ['FUNDED', 'COMPLETED'] as const
-
-const requestTime = (row: SupportRequest) => {
-  const time = row.createdAt ? new Date(row.createdAt).getTime() : 0
-  return Number.isFinite(time) ? time : 0
-}
-
-const isBefore = (row: SupportRequest, anchor: SupportRequest) => {
-  const rowTime = requestTime(row)
-  const anchorTime = requestTime(anchor)
-  return rowTime < anchorTime || (rowTime === anchorTime && row.id < anchor.id)
-}
-
-const isAfter = (row: SupportRequest, anchor: SupportRequest) => {
-  const rowTime = requestTime(row)
-  const anchorTime = requestTime(anchor)
-  return rowTime > anchorTime || (rowTime === anchorTime && row.id > anchor.id)
-}
-
-const withinFivePercent = (anchor: SupportRequest, row: SupportRequest) => {
-  const anchorAmount = Math.round(Number(anchor.requestedAmount || 0) * 100)
-  const rowAmount = Math.round(Number(row.requestedAmount || 0) * 100)
-  return rowAmount * 100 >= anchorAmount * 95 && rowAmount * 100 <= anchorAmount * 105
-}
-
-const requesterKey = (row: SupportRequest) => `phone:${row.initiatorPhoneNumber || ''}`
-
-// Mirrors withdraw-rules: anchor = requester's latest FUNDED/COMPLETED request;
-// required = earlier similar supported requests + 1; similar = later supported requests
-// from other users within +/-5% of the anchor's requested amount.
-const buildReconciliationProgress = (rows: SupportRequest[]) => {
-  const supported = rows.filter((row) => row.status === 'FUNDED' || row.status === 'COMPLETED')
-  const byRequester = new Map<string, SupportRequest[]>()
-  for (const row of supported) {
-    const key = requesterKey(row)
-    const own = byRequester.get(key)
-    if (own) own.push(row)
-    else byRequester.set(key, [row])
+const reconciliationLabel = (it: SupportRequest) => {
+  if (it.reconciliationStatus === 'NOT_ELIGIBLE') return null
+  if (it.reconciliationStatus === 'WAITING' || it.reconciliationStatus === 'READY' || it.reconciliationStatus === 'SETTLED') {
+    return typeof it.reconciliationPercent === 'number' ? `(${it.reconciliationPercent}%)` : null
   }
-
-  const progress = new Map<string, ReconciliationProgress>()
-  for (const [key, own] of byRequester) {
-    let anchor = own[0]
-    for (const row of own) {
-      if (isAfter(row, anchor)) anchor = row
-    }
-
-    let earlier = 0
-    let similar = 0
-    for (const row of supported) {
-      if (!withinFivePercent(anchor, row)) continue
-      if (isBefore(row, anchor)) earlier += 1
-      else if (requesterKey(row) !== key && isAfter(row, anchor)) similar += 1
-    }
-
-    const required = earlier + 1
-    const percent = required <= 0 ? 0 : Math.max(0, Math.min(99, Math.round((similar * 100) / required)))
-    progress.set(key, { similar, required, percent })
-  }
-  return progress
-}
-
-const loadSupportedRequestsForReconciliation = async () => {
-  const byId = new Map<number, SupportRequest>()
-  for (const status of reconciliationStatuses) {
-    let page = 0
-    while (page < 500) {
-      const data = await listSupportRequests({ status, page, size: 100 })
-      const content = data.content || []
-      for (const row of content) byId.set(row.id, row)
-      if (content.length === 0 || page + 1 >= (data.totalPages || 0)) break
-      page += 1
-    }
-  }
-  return Array.from(byId.values())
+  return null
 }
 
 const statusTone = (status: string) => {
@@ -137,9 +62,7 @@ export default function Requests() {
   const [totalPages, setTotalPages] = useState(0)
   const [totalElements, setTotalElements] = useState(0)
   const [error, setError] = useState('')
-  const [reconciliation, setReconciliation] = useState<Map<string, ReconciliationProgress>>(() => new Map())
   const loadVersion = useRef(0)
-  const reconciliationLoaded = useRef(false)
 
   const rangeParams = useMemo(() => resolveDateRange(range), [range])
 
@@ -165,22 +88,6 @@ export default function Requests() {
     }
   }, [status, requesterPhone, rangeParams.createdFrom, rangeParams.createdTo])
   useEffect(() => { load(); return () => { loadVersion.current++ } }, [load])
-
-  useEffect(() => {
-    if (reconciliationLoaded.current || items.length === 0) return
-    reconciliationLoaded.current = true
-    let cancelled = false
-    const loadReconciliation = async () => {
-      try {
-        const rows = await loadSupportedRequestsForReconciliation()
-        if (!cancelled) setReconciliation(buildReconciliationProgress(rows))
-      } catch {
-        // Reconciliation progress is supplementary; keep the request queue usable if it fails.
-      }
-    }
-    loadReconciliation()
-    return () => { cancelled = true }
-  }, [items.length])
 
   useEffect(() => {
     if (!canReadAnalytics) {
@@ -322,14 +229,14 @@ export default function Requests() {
                   <TableRow><TableCell colSpan={8}>No requests found for this range</TableCell></TableRow>
                 ) : (
                   items.map((it, idx) => {
-                    const progress = reconciliation.get(requesterKey(it))
+                    const reconciliation = reconciliationLabel(it)
                     return (
                       <TableRow key={it.id} className="cursor-pointer hover:bg-muted/40" onClick={() => navigate(`/requests/${it.id}`)}>
                         <TableCell>{idx + 1}</TableCell>
                         <TableCell>
                           <div>{it.name}</div>
-                          {progress && (
-                            <div className="text-xs text-muted-foreground">({progress.percent}%)</div>
+                          {reconciliation && (
+                            <div className="text-xs text-muted-foreground">{reconciliation}</div>
                           )}
                         </TableCell>
                         <TableCell>{it.initiatorPhoneNumber}</TableCell>
